@@ -1,0 +1,251 @@
+{
+  "name": "data received from retall",
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request_body) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -1072,
+        816
+      ],
+      "id": "4e8ec305-b1b3-4c40-97a8-4e3918259bd1",
+      "name": "GPT Extract",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "4RCrSio2iKQafLbe",
+          "name": "Header Auth account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const transcript = $json.transcript || '';\nconst sessionId = $json.session_id || '';\nconst patientId = $json.patient_id || null;\n\nconst body = {\n  model: 'gpt-4o-mini',\n  temperature: 0,\n  messages: [\n    {\n      role: 'system',\n      content: `You are a medical intake data extractor for an Urdu rehab clinic. Extract data from the transcript and return ONLY valid JSON.\n\nRULES:\n- All output must be in ENGLISH only\n- Format: \"Label: Answer\" joined by \" | \"\n- Translate Urdu/Roman Urdu answers to English\n- Yes/No answers: use \"Yes\" or \"No\" only\n- If not mentioned: skip that field entirely (do not write null or N/A)\n\nExtract these 3 fields:\n\n1. pt_diagnostics — Answers to 5 disease detail questions:\n   Location: [body part]\n   Duration: [how long]\n   Progress: [improving/worsening/same]\n   Pattern: [spreading yes/no, constant/intermittent]\n   Triggers: [what makes it worse and what gives relief]\n   Format example: \"Location: Lower back | Duration: 3 weeks | Progress: Worsening | Pattern: Constant, not spreading | Triggers: Walking makes it worse, rest gives relief\"\n\n2. medical_history — Answers to medical history questions:\n   Label each with: Diabetes, Blood Pressure, Sleep Meds, Anxiety/Depression Meds, Heart Problem, Medicine Allergy, Stomach Issue\n   Include ONLY conditions that were mentioned (Yes or details). Skip if patient said No.\n   Format example: \"Blood Pressure: Yes | Stomach Issue: Occasional acidity\"\n   If ALL answers were No: write \"No significant medical history\"\n\n3. surgical_history — Answer to surgery question only:\n   If No: write \"No\"\n   If Yes: write what surgery\n   Format example: \"No\" or \"Knee surgery in 2019\"\n\nReturn ONLY this JSON:\n{\"pt_diagnostics\": string, \"medical_history\": string, \"surgical_history\": string}`\n    },\n    { role: 'user', content: transcript }\n  ]\n};\n\nreturn { json: { request_body: body, session_id: sessionId, patient_id: patientId } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1280,
+        1136
+      ],
+      "id": "2a65713e-6b8b-4997-ab6d-341b29ec45ae",
+      "name": "Build Extract Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || {};\nconst transcript = body.transcript || [];\nconst sessionId = body.session_id || '';\nconst patientId = body.patient_id || null;\n\nlet text = '';\nfor (const turn of transcript) {\n  const p = (turn.patient_text || '').trim();\n  const d = (turn.doctor_reply || '').trim();\n  if (p && !p.startsWith('[SYSTEM]')) {\n    text += `Doctor: ${d}\\nPatient: ${p}\\n\\n`;\n  }\n}\n\nreturn { json: { session_id: sessionId, patient_id: patientId, transcript: text } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1488,
+        832
+      ],
+      "id": "79465166-b05d-4d3b-9d03-e2bffe3410cb",
+      "name": "Build Transcript"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sara-intake-extract",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -1712,
+        1136
+      ],
+      "id": "fb1df131-c107-4adb-bc5d-d6f6ccbbba8b",
+      "name": "Sara Intake Webhook",
+      "webhookId": "fe7005eb-0ba1-424d-ad32-bc67857fe35e"
+    },
+    {
+      "parameters": {
+        "jsCode": "const patientId = $json.patient_id || 1487;\nconst ptDiagnostics = $json.pt_diagnostics || '';\nconst medicalHistory = $json.medical_history || '';\nconst surgicalHistory = $json.surgical_history || '';\n\n// Surgical history ko medical history ke saath combine karo\nlet combinedHistory = medicalHistory;\nif (surgicalHistory) {\n  combinedHistory = medicalHistory\n    ? medicalHistory + ' | Operation: ' + surgicalHistory\n    : 'Operation: ' + surgicalHistory;\n}\n\nconst now = new Date();\nconst checkingDate = now.toISOString().split('T')[0];\nconst checkingTime = now.toTimeString().slice(0, 5);\n\n// Sirf zaruri fields — null wali remove\nconst payload = {\n  patient_id: patientId,\n  checking_date: checkingDate,\n  checking_time: checkingTime\n};\n\nif (ptDiagnostics) payload.pt_diagnostics = ptDiagnostics;\nif (combinedHistory) {\n  payload['history[]'] = combinedHistory;\n  payload['create[]'] = checkingDate;\n}\n\nreturn { json: payload };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -624,
+        832
+      ],
+      "id": "20b45c72-5089-427e-a06e-81bf43562a94",
+      "name": "Build IMC Payload"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.choices?.[0]?.message?.content || '{}';\nlet cleaned = raw.trim().replace(/```json\\s*/g, '').replace(/```\\s*$/g, '').trim();\n\nlet data = {};\ntry { data = JSON.parse(cleaned); }\ncatch (e) { data = { parse_error: true }; }\n\nconst patientId = $('Build Extract Request').item.json.patient_id;\n\nreturn {\n  json: {\n    patient_id: patientId,\n    pt_diagnostics: data.pt_diagnostics || null,\n    medical_history: data.medical_history || null,\n    surgical_history: data.surgical_history || null,\n    parse_error: data.parse_error || false\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -864,
+        1136
+      ],
+      "id": "1b07ce57-1859-4c5b-b87c-0c05440ef330",
+      "name": "Parse Extracted JSON"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.imchospital.com.pk/api/vital-science-record",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "patient_id",
+              "value": "={{ $json.patient_id }}"
+            },
+            {
+              "name": "checking_date",
+              "value": "={{ $json.checking_date }}"
+            },
+            {
+              "name": "checking_time",
+              "value": "={{ $json.checking_time }}"
+            },
+            {
+              "name": "pt_diagnostics",
+              "value": "={{ $json.pt_diagnostics || '' }}"
+            },
+            {
+              "name": "history[]",
+              "value": "={{ $json['history[]'] || '' }}"
+            },
+            {
+              "name": "create[]",
+              "value": "={{ $json['create[]'] || '' }}"
+            }
+          ]
+        },
+        "options": {
+          "allowUnauthorizedCerts": true,
+          "redirect": {
+            "redirect": {
+              "maxRedirects": 5
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -384,
+        1136
+      ],
+      "id": "f378b04d-a7d6-4161-97a3-ebe3f2c4f1bc",
+      "name": "Save to IMC Form",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "jAZ4KBElodGLKMKp",
+          "name": "IMC Form"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "GPT Extract": {
+      "main": [
+        [
+          {
+            "node": "Parse Extracted JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Extract Request": {
+      "main": [
+        [
+          {
+            "node": "GPT Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Transcript": {
+      "main": [
+        [
+          {
+            "node": "Build Extract Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sara Intake Webhook": {
+      "main": [
+        [
+          {
+            "node": "Build Transcript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build IMC Payload": {
+      "main": [
+        [
+          {
+            "node": "Save to IMC Form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Extracted JSON": {
+      "main": [
+        [
+          {
+            "node": "Build IMC Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "b30e7529-5892-4ecb-8132-359cda253c7f",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3c7e615c9c97e15540e723335891ca7ec859bf9d624c3191f144b40587d9cc53"
+  },
+  "id": "HX4nRaYqlUmIxKmS",
+  "tags": []
+}

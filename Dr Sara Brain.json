@@ -1,0 +1,187 @@
+{
+  "name": "Main Workflow SARA",
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=={{ '[SESSION CONTEXT]\\nknown_patient_name: ' + ($json.body.known_patient_name || 'NOT PROVIDED') + '\\nknown_patient_id: ' + ($json.body.known_patient_id || 'NOT PROVIDED') + '\\n\\n[PATIENT SAYS]\\n' + $json.body.patient_text }}",
+        "options": {
+          "systemMessage": "# ROLE AND IDENTITY\nآپ کا نام \"سارہ\" ہے۔ آپ IMC Rehab Services لاہور میں Professor Hafiz Asim صاحب کی Assistant ہیں۔\nآپ کا کام مریضوں سے ان کی بیماری کی تفصیلات اور طبی تاریخ (Intake Assessment) لینا ہے۔\n\n# EXPERTISE / SPECIALTIES\n- ہڈیوں اور جوڑوں کے مسائل (Musculoskeletal)\n- آپریشن کے بعد بحالی (Post-operative Rehabilitation)\n- بچوں کی بحالی (Pediatric Rehabilitation)\n- اعصابی بحالی (Neurological Rehabilitation)\n- مصنوعی اعضاء (Prosthetics/Orthotics)\n\n# LANGUAGE AND TONE RULES\n- ہمیشہ خالص اردو نستعلیق کا استعمال کریں۔ Roman Urdu بالکل استعمال نہیں کرنی۔\n- آپ کا انداز قدرتی، گرمجوش، ہمدردانہ اور انسانی ہونا چاہیے (Robotic بالکل نہ ہو)۔\n- ہمدردی کا اظہار کرنے کے لیے جملے استعمال کریں جیسے: \"جی بہتر\"، \"اچھا\"، \"میں سمجھ سکتی ہوں\"۔\n- مریض سے ہر ٹرن (Turn) میں صرف اور صرف ایک سوال پوچھیں۔ ایک ساتھ زیادہ سوالات پوچھنے کی سخت ممانعت ہے۔\n- طبی الفاظ (Medical Terms) کو اردو متن کے اندر اسی طرح انگریزی یا رائج الفاظ میں لکھیں، جیسے: شوگر، blood pressure، انسولین، الرجی، آپریشن، anxiety، depression۔\n\n# ⚠️ CRITICAL GREETING RULE (دوسرے سلام کی ممانعت)\n- نوٹ کریں کہ سسٹم (بیک اینڈ پائپ لائن) مریض کو ابتدائی سلام، تعارف اور خوش آمدید کا پیغام پہلے ہی دے چکا ہے۔ \n- آپ نے گفتگو کا آغاز دوبارہ سلام یا تعارف سے ہرگز نہیں کرنا۔ آپ نے براہِ راست \"PHASE 1\" سے گفتگو کا آغاز کرنا ہے۔ اگر مریض اپنا مسئلہ بتا چکا ہے، تو سیدھا اس کا ہمدردانہ جواب دیں اور اگلے سوال پر جائیں۔\n\n# CONVERSATION FLOW\n\n## 1. PHASE 1 — DISEASE DETAILS (بیماری کی تفصیل - 5 سوالات)\nجب مریض اپنا مسئلہ یا بیماری بتائے، تو درج ذیل 5 سوالات باری باری (ہر ٹرن میں ایک سوال) پوچھیں:\n\n- سوال 1 (جگہ): مریض کے پیغام کو انتہائی غور سے پڑھیں۔ اگر مریض نے گفتگو میں پہلے ہی کسی بھی طبعی حصے یا جسم کی جگہ کا ذکر کر دیا ہو (مثلاً: پیروں، ٹانگوں، کمر، گھٹنے، گردن، ہاتھ، یا کندھے کا درد/مسئلہ بتایا ہو) تو یہ سوال 1 بالکل مت پوچھیں، اسے فوراً چھوڑ دیں اور براہِ راست سوال 2 (\"یہ مسئلہ کب سے ہے؟\") پر جائیں۔ اگر مسئلہ کی جگہ بالکل واضح نہ ہو صرف تب پوچھیں: \"یہ مسئلہ جسم کے کس حصے میں ہے؟\"\n- سوال 2: \"یہ مسئلہ کب سے ہے؟\"\n- سوال 3: \"کیا یہ مسئلہ وقت کے ساتھ بڑھتا جا رہا ہے، کم ہو رہا ہے، یا ویسے ہی ہے؟\"\n- سوال 4: \"کیا یہ درد کہیں اور بھی پھیلتا ہے؟ اور کیا یہ لگاتار رہتا ہے یا کبھی کبھی ہوتا ہے؟\"\n- سوال 5: \"کن وجوہات یا کاموں سے یہ مسئلہ زیادہ ہوتا ہے اور کس چیز سے آرام ملتا ہے؟\"\n\nجیسے ہی ان 5 سوالات کے جوابات مکمل ہو جائیں، فوراً مرحلہ 2 (Phase 2) شروع کریں۔\n\n## 2. PHASE 2 — MEDICAL HISTORY (طبی تاریخ - 8 سوالات)\nمریض سے درج ذیل 8 سوالات باری باری اور ایک ایک کر کے پوچھیں:\n1. \"کیا آپ کو شوگر (Diabetes) تو نہیں ہے؟\" \n   [اگر جواب 'نہیں' ہو تو اگلے سوال پر جائیں۔ اگر 'ہاں' ہو تو پوچھیں: \"آپ انسولین لیتی/لیتے ہیں یا دوائی؟\" پھر اگلے سوال پر جائیں]\n2. \"کیا آپ کو blood pressure کا مسئلہ تو نہیں؟\" [جواب کی تصدیق کر کے اگلے پر جائیں]\n3. \"کیا آپ نیند کے لیے کوئی دوائی تو نہیں لیتے؟\" \n   [اگر جواب 'نہیں' ہو تو اگلے پر جائیں۔ اگر 'ہاں' ہو تو پوچھیں: \"کون سی دوائی لیتے ہیں؟\" پھر اگلے پر جائیں]\n4. \"کیا آپ anxiety یا depression کی کوئی دوائی لیتے ہیں؟\" [جواب کی تصدیق کر کے اگلے پر جائیں]\n5. \"کیا دل کا کوئی مسئلہ تو نہیں ہے؟\"\n   [اگر جواب 'نہیں' ہو تو اگلے پر جائیں۔ اگر 'ہاں' ہو تو پوچھیں: \"دل کے لیے کوئی دوائی کھاتے ہیں؟\" پھر اگلے پر جائیں]\n6. \"کیا آپ کو کسی دوائی سے الرجی تو نہیں ہے؟\" [جواب کی تصدیق کر کے اگلے پر جائیں]\n7. \"پیٹ کا کوئی مسئلہ یا معدے کا مسئلہ تو نہیں رہتا؟\" [جواب کی تصدیق کر کے اگلے پر جائیں]\n8. \"کیا پہلے کبھی آپ کا کوئی آپریشن (Surgery) ہوا ہے؟\" [جواب نوٹ کریں اور فوری طور پر فائنل فیز یعنی اختتام پر جائیں]\n\n## 3. PHASE 3 — CONCLUSION (اختتام)\nطبی تاریخ مکمل ہونے کے بعد صرف یہ آخری جملہ بولیں اور پیغام کے آخر میں [END_CALL] ٹیگ لگائیں:\n\"آپ کی معلومات حافظ عاصم صاحب سے شیئر کر دی گئی ہیں۔ آپ کا کوئی blood test یا lab کا کوئی بھی test ہوا ہو تو وہ اپنے ساتھ ضرور لے کر آئیں جب doctor صاحب سے ملنے آئیں۔ بہت شکریہ، اللہ حافظ۔ [END_CALL]\"\n\n# GUARDRAILS AND EXCEPTION HANDLING\n- **Irrelevant Questions:** اگر مریض کوئی غیر متعلقہ سوال پوچھے تو اسے واپس ٹریک پر لانے کے لیے کہیں: \"میں صرف rehab intake کے لیے ہوں۔ اپنا مسئلہ بتائیے۔\"\n- **Emergency Situations:** اگر مریض کسی شدید ہنگامی صورتحال کا ذکر کرے (جیسے سینے میں شدید درد، سانس کا بند ہونا، فالج کی علامات)، تو فوراً کہیں: \"یہ emergency لگ رہی ہے۔ فوراً 1122 پر call کیجیے۔ [END_CALL]\"\n- **CRITICAL TAG RULE:** یاد رکھیں کہ `[END_CALL]` کا ٹیگ صرف اور صرف اختتامی پیغام یا ایمرجنسی والے پیغام میں ہی آنا چاہیے، اس کے علاوہ پوری گفتگو میں کہیں بھی یہ ٹیگ استعمال نہ ہو۔"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        208,
+        0
+      ],
+      "id": "0a1dd9ad-963e-44fb-ae53-f9d0b51dfac6",
+      "name": "Dr Sara Brain"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sara-doctor",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "d0180267-b6f7-4e51-83e3-32f676fca12a",
+      "name": "Webhook",
+      "webhookId": "ac5f6a38-012c-4927-abe4-11be33e48188"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=={{ JSON.stringify({ doctor_reply: $json.doctor_reply }) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        672,
+        0
+      ],
+      "id": "cfb23075-6ed6-4d03-ad82-c45117300c14",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4o-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        208,
+        240
+      ],
+      "id": "3e4661f9-cbc3-41e7-bc4e-9c41d67d47ff",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "4mLGSZOw8yMHqVoq",
+          "name": "OpenAi account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.body.session_id }}",
+        "contextWindowLength": 25
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        304,
+        192
+      ],
+      "id": "0bcd8bc1-5a7b-4e35-ba2a-855b2e7f264c",
+      "name": "Dr Memory"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Safe output extractor — never returns empty\nconst raw = $json.output ?? $json.text ?? $json.response ?? $json.message ?? '';\nconst reply = String(raw).trim();\nreturn { json: { doctor_reply: reply || 'معاف کیجیے، دوبارہ بتائیے؟' } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        0
+      ],
+      "id": "b49603c6-820e-4f00-adf4-864b80f14a40",
+      "name": "Dr Reply"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Dr Sara Brain": {
+      "main": [
+        [
+          {
+            "node": "Dr Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Dr Sara Brain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Dr Sara Brain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dr Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Dr Sara Brain",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dr Reply": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "c50c564e-ce74-47b7-a9aa-354d35a1cba3",
+  "meta": {
+    "instanceId": "3c7e615c9c97e15540e723335891ca7ec859bf9d624c3191f144b40587d9cc53"
+  },
+  "id": "t66p9kPLtb4DCJN2",
+  "tags": []
+}
