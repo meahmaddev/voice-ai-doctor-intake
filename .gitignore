@@ -1,0 +1,26 @@
+﻿# Secrets — never commit these
+.env
+.env.*
+!.env.example
+
+# Virtual environments (covers both `venv` and `.venv` naming)
+venv/
+.venv/
+env/
+ENV/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# Session/runtime state
+active_session.json
+*.log
+
+# Editor/OS cruft
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
