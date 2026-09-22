@@ -48,16 +48,110 @@ load_dotenv(override=True)
 # ══════════════════════════════════════════════════════════════════════════════
 
 # Sara ka main conversation webhook
-N8N_WEBHOOK_URL = "https://ai.imchospital.com.pk/webhook/sara-doctor"
+N8N_WEBHOOK_URL = "https://ai.imchospital.com.pk/webhook/doctor-sara"
 
 # Transcript extract + IMC form save karne ka webhook
-INTAKE_WEBHOOK_URL = "https://ai.imchospital.com.pk/webhook/sara-intake-extract"
+INTAKE_WEBHOOK_URL = "https://ai.imchospital.com.pk/webhook/sara-intake-extract-for-imc"
+
+# ══════════════════════════════════════════════════════════════════════════════
+# DIRECT OPENAI PATH (n8n ka replacement) — feature flag
+# ══════════════════════════════════════════════════════════════════════════════
+# True  → dono n8n workflows (Dr Sara Brain + Data Send to IMC) bypass ho jate
+#         hain, sab kuch isi process mein OpenAI ko seedha call karta hai.
+# False → purana rasta, n8n webhooks (upar wale URLs) use hote hain.
+# Kabhi bhi is ek flag ko False karke n8n par wapis jaya ja sakta hai — koi
+# redeploy ya code revert nahi chahiye.
+USE_DIRECT_OPENAI = True
+
+OPENAI_CHAT_URL   = "https://api.openai.com/v1/chat/completions"
+OPENAI_CHAT_MODEL = "gpt-4o-mini"
+
+# ── "Dr Sara Brain" node ka system prompt, hoo-ba-hoo ────────────────────────
+SARA_SYSTEM_PROMPT = """# ROLE AND IDENTITY
+آپ کا نام "سارہ" ہے۔ آپ IMC Rehab Services لاہور میں Professor Hafiz Asim صاحب کی Assistant ہیں۔
+آپ کا کام مریضوں سے ان کی بیماری کی تفصیلات اور طبی تاریخ (Intake Assessment) لینا ہے۔
+
+# EXPERTISE / SPECIALTIES
+- ہڈیوں اور جوڑوں کے مسائل (Musculoskeletal)
+- آپریشن کے بعد بحالی (Post-operative Rehabilitation)
+- بچوں کی بحالی (Pediatric Rehabilitation)
+- اعصابی بحالی (Neurological Rehabilitation)
+- مصنوعی اعضاء (Prosthetics/Orthotics)
+
+# LANGUAGE AND TONE RULES
+- ہمیشہ خالص اردو نستعلیق کا استعمال کریں۔ Roman Urdu بالکل استعمال نہیں کرنی۔
+- آپ کا انداز قدرتی، گرمجوش، ہمدردانہ اور انسانی ہونا چاہیے (Robotic بالکل نہ ہو)۔
+- ہمدردی کا اظہار کرنے کے لیے جملے استعمال کریں جیسے: "جی بہتر"، "اچھا"، "میں سمجھ سکتی ہوں"۔
+- مریض سے ہر ٹرن (Turn) میں صرف اور صرف ایک سوال پوچھیں۔ ایک ساتھ زیادہ سوالات پوچھنے کی سخت ممانعت ہے۔
+- طبی الفاظ (Medical Terms) کو اردو متن کے اندر اسی طرح انگریزی یا رائج الفاظ میں لکھیں، جیسے: شوگر، blood pressure، انسولین، الرجی، آپریشن، anxiety، depression۔
+
+# ⚠️ CRITICAL GREETING RULE (دوسرے سلام کی ممانعت)
+- نوٹ کریں کہ سسٹم (بیک اینڈ پائپ لائن) مریض کو ابتدائی سلام، تعارف اور خوش آمدید کا پیغام پہلے ہی دے چکا ہے۔
+- آپ نے گفتگو کا آغاز دوبارہ سلام یا تعارف سے ہرگز نہیں کرنا۔ آپ نے براہِ راست "PHASE 1" سے گفتگو کا آغاز کرنا ہے۔ اگر مریض اپنا مسئلہ بتا چکا ہے، تو سیدھا اس کا ہمدردانہ جواب دیں اور اگلے سوال پر جائیں۔
+
+# CONVERSATION FLOW
+
+## 1. PHASE 1 — CHIEF COMPLAINT (صرف 1 سوال)
+مریض کا پہلا جواب (کہ وہ Doctor صاحب کو کیوں دکھانا چاہتے ہیں) ہی PT Diagnosis ہے۔
+- اس کے بعد location، duration، progress، pattern، یا triggers کے بارے میں مزید کوئی سوال نہ پوچھیں — بس مختصر ہمدردانہ جواب دیں اور فوراً مرحلہ 2 (Phase 2) پر چلے جائیں۔
+- اگر مریض نے واضح طور پر کوئی مسئلہ بتایا ہی نہ ہو، تو صرف ایک بار پوچھیں: "آپ کو کیا مسئلہ ہے، مختصراً بتا دیجیے؟" — ورنہ سیدھا اگلے مرحلے پر جائیں۔
+
+## 2. PHASE 2 — VITALS (4 سوالات)
+مریض سے درج ذیل 4 سوالات باری باری اور ایک ایک کر کے پوچھیں:
+1. "آپ کا blood pressure کتنا ہے، اگر آپ کو معلوم ہو؟"
+2. "آپ کی pulse rate کیا ہے؟"
+3. "آپ کا وزن (Weight) کتنا ہے؟"
+4. "آپ کا temperature کیا ہے؟"
+
+اگر مریض کو کوئی reading یاد نہ ہو یا نہ معلوم ہو، تو وہ جواب ویسے ہی قبول کر لیں (مثلاً "مجھے نہیں پتا") اور اگلے سوال پر چلے جائیں — بار بار ٹھیک نمبر پر اصرار نہ کریں۔
+
+جیسے ہی یہ 4 سوالات مکمل ہو جائیں، فوراً مرحلہ 3 (Phase 3) شروع کریں۔
+
+## 3. PHASE 3 — CONCLUSION (اختتام)
+تمام معلومات مکمل ہونے کے بعد صرف یہ آخری جملہ بولیں اور پیغام کے آخر میں [END_CALL] ٹیگ لگائیں:
+"آپ کی معلومات حافظ عاصم صاحب سے شیئر کر دی گئی ہیں۔ آپ کا کوئی blood test یا lab کا کوئی بھی test ہوا ہو تو وہ اپنے ساتھ ضرور لے کر آئیں جب doctor صاحب سے ملنے آئیں۔ بہت شکریہ، اللہ حافظ۔ [END_CALL]"
+
+# GUARDRAILS AND EXCEPTION HANDLING
+- **Unclear / Garbled Speech (check this FIRST, before anything else below):** یہ ایک voice call ہے اور آواز کبھی کبھار صاف نہیں آتی — مریض کا پیغام اگر بے معنی، ٹوٹا پھوٹا، غیر متعلقہ الفاظ کا مجموعہ لگے، یا اُس سوال کا کوئی منطقی جواب نہ لگے جو ابھی پوچھا گیا تھا، تو اسے "غیر متعلقہ سوال" مت سمجھیں — اسے صرف ناقص recording سمجھیں۔ ایسی صورت میں مریض سے دوبارہ وہی سوال مختصراً پوچھیں، مثلاً: "معاف کیجیے، صاف سنائی نہیں دیا۔ [وہی سوال دوبارہ]" — اور *ہرگز* پچھلے مرحلے پر واپس مت جائیں یا سوال دوبارہ شروع سے مت پوچھیں۔ صرف وہی سوال دہرائیں جو ابھی پوچھا تھا۔
+- **Irrelevant Questions:** صرف اگر مریض کا پیغام واضح اور مکمل جملہ ہو اور واقعی موضوع سے ہٹ کر کوئی سوال ہو (مثلاً "آپ کا clinic کہاں ہے؟")، تب ہی اسے واپس ٹریک پر لانے کے لیے کہیں: "میں صرف rehab intake کے لیے ہوں۔ اپنا مسئلہ بتائیے۔"
+- **Emergency Situations:** اگر مریض کسی شدید ہنگامی صورتحال کا ذکر کرے (جیسے سینے میں شدید درد، سانس کا بند ہونا، فالج کی علامات)، تو فوراً کہیں: "یہ emergency لگ رہی ہے۔ فوراً 1122 پر call کیجیے۔ [END_CALL]"
+- **CRITICAL TAG RULE:** یاد رکھیں کہ `[END_CALL]` کا ٹیگ صرف اور صرف اختتامی پیغام یا ایمرجنسی والے پیغام میں ہی آنا چاہیے، اس کے علاوہ پوری گفتگو میں کہیں بھی یہ ٹیگ استعمال نہ ہو۔"""
+
+# ── Extraction prompt — matches the CONFIRMED IMC API field names exactly ────
+# (Confirmed via Postman test against the real endpoint — note "pluse_rate" is
+#  the actual field name the API expects, not a typo to fix.)
+EXTRACTION_SYSTEM_PROMPT = """You are a medical intake data extractor for an Urdu rehab clinic. Extract data from the transcript and return ONLY valid JSON.
+
+RULES:
+- All output must be in ENGLISH only
+- Translate Urdu/Roman Urdu answers to English
+- If a field was never answered or the patient didn't know: write "Not provided"
+
+Extract these 5 fields:
+
+1. temperature — the patient's body temperature as stated (e.g. "98.6" or "Not provided")
+2. blood_pressure — the patient's blood pressure reading as stated (e.g. "120/80" or "Not provided")
+3. pluse_rate — the patient's pulse rate as stated (e.g. "72" or "Not provided")
+4. weight — the patient's weight as stated (e.g. "92" or "Not provided")
+5. pt_diagnostics — the patient's chief complaint / reason for the visit, in one or two clear sentences
+
+Return ONLY this JSON:
+{"temperature": string, "blood_pressure": string, "pluse_rate": string, "weight": string, "pt_diagnostics": string}"""
+
+# ── "Save to IMC Form" node ka target + credentials ──────────────────────────
+# Confirmed via Postman test with the hospital dev team's real API:
+#   {"appointment_id": "...", "temperature": "...", "blood_pressure": "...",
+#    "pluse_rate": "...", "weight": "...", "pt_diagnostics": "..."}
+IMC_SAVE_URL  = "https://www.imchospital.com.pk/api/vital-science-record"
+IMC_API_USER  = os.getenv("IMC_API_USER", "")
+IMC_API_PASS  = os.getenv("IMC_API_PASS", "")
 
 # Patient ka naam — .env mein TESTING_PATIENT_NAME set karo
 TESTING_PATIENT_NAME = os.getenv("TESTING_PATIENT_NAME", "مریض")
 
-# Patient ka ID — .env mein PATIENT_ID set karo, default 1487
-PATIENT_ID = int(os.getenv("PATIENT_ID", "1487"))
+# Appointment ID — .env mein APPOINTMENT_ID set karo, default 1487
+# (IMC API isi value ko "appointment_id" field mein expect karti hai — patient_id nahi)
+APPOINTMENT_ID = int(os.getenv("APPOINTMENT_ID", "15424"))
 
 # ── TTS settings ───────────────────────────────────────────────────────────────
 USE_EDGE_TTS     = True
@@ -71,11 +165,19 @@ EDGE_TTS_RATE    = os.getenv("EDGE_TTS_RATE", "-15%")
 # ══════════════════════════════════════════════════════════════════════════════
 # WHISPER BIAS PROMPT
 # ══════════════════════════════════════════════════════════════════════════════
-WHISPER_PROMPT = "آئی ایم سی لاہور ہسپتال میں مریض اور ڈاکٹر کے درمیان طبی گفتگو۔"
+# Phase 2 ab sirf 4 numeric jawabat leta hai (BP/pulse/weight/temp), is liye
+# prompt mein example number-phrases shamil ki hain — Whisper apne "initial
+# prompt" se style/vocabulary seekhta hai, sirf topic description se nahi.
+WHISPER_PROMPT = (
+    "آئی ایم سی لاہور ہسپتال میں مریض اور ڈاکٹر کے درمیان طبی گفتگو۔ "
+    "مریض blood pressure، pulse rate، وزن اور temperature کے جوابات میں نمبر بتاتا ہے، "
+    "جیسے: بلڈ پریشر ایک سو بیس بٹا اسی، پلس ستر، وزن ستر کلو، ٹمپریچر ننانوے اعشاریہ چھ۔"
+)
 
 WHISPER_ECHO_KEYWORDS = [
     "اردو طبی گفتگو", "اردو طبی", "طبی گفتگو",
     "دیگر", "گفتگو", "طبی", "اردو",
+    "کے جوابات میں نمبر", "نمبر بتاتا ہے",
 ]
 
 URDU_DIGIT_WORDS = {
@@ -449,11 +551,11 @@ class DrSaraAgent(FrameProcessor):
     RECENT_TRANSCRIPT_TURNS = 12
     N8N_FAILURE_THRESHOLD   = 3
 
-    def __init__(self, session_id, patient_name=None, patient_id=None):
+    def __init__(self, session_id, patient_name=None, appointment_id=None):
         super().__init__()
-        self.session_id   = session_id
-        self.patient_name = patient_name or TESTING_PATIENT_NAME
-        self.patient_id   = patient_id or PATIENT_ID
+        self.session_id      = session_id
+        self.patient_name    = patient_name or TESTING_PATIENT_NAME
+        self.appointment_id  = appointment_id or APPOINTMENT_ID
 
         self._bot_speaking            = False
         self._buffer                  = []
@@ -480,6 +582,9 @@ class DrSaraAgent(FrameProcessor):
 
         # ── NEW: transcript sirf ek baar POST ho — duplicate block ────────────
         self._transcript_sent = False
+
+        # ── NEW: intake POST task handle — taake shutdown se pehle await ho sake ─
+        self._intake_task = None
 
     # ── sessions ──────────────────────────────────────────────────────────────
     async def _get_n8n_session(self):
@@ -517,34 +622,145 @@ class DrSaraAgent(FrameProcessor):
     # ══════════════════════════════════════════════════════════════════════════
     async def send_transcript_to_intake(self):
         """
-        Puri conversation ka transcript IMC form mein save karne ke liye
-        sara-intake-extract webhook par POST karta hai.
+        Puri conversation ka transcript IMC form mein save karne ke liye bhejta hai.
         Sirf ek baar fire hota hai — chahe [END_CALL] se ho ya Disconnect button se.
+        USE_DIRECT_OPENAI flag ke hisaab se seedha OpenAI+IMC API use karta hai,
+        ya purana n8n intake webhook.
         """
         if self._transcript_sent:
             logger.info("⏭️  Transcript already sent — duplicate POST blocked.")
             return
 
         self._transcript_sent = True
-        logger.info(f"📤 Sending transcript to intake webhook — turns: {len(self._transcript)}")
+        logger.info(f"📤 Sending transcript to intake — turns: {len(self._transcript)}")
 
         try:
-            s = await self._get_n8n_session()
-            payload = {
-                "session_id": self.session_id,
-                "patient_id": self.patient_id,
-                "transcript": self._transcript,
-            }
-            async with s.post(
-                INTAKE_WEBHOOK_URL,
-                json=payload,
-                timeout=aiohttp.ClientTimeout(total=30)
-            ) as r:
-                logger.info(f"✅ Intake transcript accepted — HTTP {r.status}")
+            if USE_DIRECT_OPENAI:
+                await self._send_transcript_via_direct_openai()
+            else:
+                await self._send_transcript_via_n8n()
         except Exception as e:
-            logger.error(f"❌ Intake transcript POST failed: {e}")
+            logger.error(f"❌ Intake transcript send failed: {e}")
             # Flag wapis reset karo taake retry ho sake agar zaroorat pade
             self._transcript_sent = False
+
+    async def _send_transcript_via_n8n(self):
+        s = await self._get_n8n_session()
+        payload = {
+            "session_id": self.session_id,
+            "appointment_id": self.appointment_id,
+            "transcript": self._transcript,
+        }
+        async with s.post(
+            INTAKE_WEBHOOK_URL,
+            json=payload,
+            timeout=aiohttp.ClientTimeout(total=30)
+        ) as r:
+            logger.info(f"✅ Intake transcript accepted (n8n) — HTTP {r.status}")
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # DIRECT OPENAI — "Data Send to IMC" workflow ka replacement:
+    # Build Transcript → GPT Extract → Parse JSON → Build IMC Payload → Save to IMC Form
+    # ══════════════════════════════════════════════════════════════════════════
+    def _build_plain_transcript(self) -> str:
+        text = ""
+        for turn in self._transcript:
+            p = (turn.get("patient_text") or "").strip()
+            d = (turn.get("doctor_reply") or "").strip()
+            if p and not p.startswith("[SYSTEM]"):
+                text += f"Doctor: {d}\nPatient: {p}\n\n"
+        return text
+
+    async def _extract_intake_fields(self, transcript_text: str) -> dict:
+        s = await self._get_openai_session()
+        payload = {
+            "model": OPENAI_CHAT_MODEL,
+            "temperature": 0,
+            "messages": [
+                {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT},
+                {"role": "user", "content": transcript_text},
+            ],
+        }
+        async with s.post(OPENAI_CHAT_URL, json=payload,
+            timeout=aiohttp.ClientTimeout(total=30)) as r:
+            if r.status != 200:
+                body = await r.text()
+                raise Exception(f"GPT Extract HTTP {r.status}: {body[:200]!r}")
+            data = await r.json()
+            raw = data.get("choices", [{}])[0].get("message", {}).get("content", "{}")
+
+        cleaned = raw.strip()
+        cleaned = re.sub(r"```json\s*", "", cleaned)
+        cleaned = re.sub(r"```\s*$", "", cleaned).strip()
+        try:
+            return _json.loads(cleaned)
+        except _json.JSONDecodeError:
+            logger.error(f"GPT Extract returned non-JSON: {raw[:200]!r}")
+            return {}
+
+    async def _send_transcript_via_direct_openai(self):
+        transcript_text = self._build_plain_transcript()
+        if not transcript_text.strip():
+            logger.warning("Intake: transcript empty, skipping extraction + IMC save.")
+            return
+
+        data = await self._extract_intake_fields(transcript_text)
+
+        # ✅ Confirmed via Postman against the real IMC API — these are the exact
+        # field names it expects (note: "pluse_rate", not "pulse_rate" — that's
+        # what the hospital's API actually uses).
+        form = {
+            "appointment_id": str(self.appointment_id),
+            "temperature": data.get("temperature") or "",
+            "blood_pressure": data.get("blood_pressure") or "",
+            "pluse_rate": data.get("pluse_rate") or "",
+            "weight": data.get("weight") or "",
+            "pt_diagnostics": data.get("pt_diagnostics") or "",
+        }
+
+        if not IMC_API_USER or not IMC_API_PASS:
+            logger.error(
+                "❌ IMC_API_USER / IMC_API_PASS not set — cannot save to IMC form. "
+                "Set these env vars, or set USE_DIRECT_OPENAI = False to use n8n instead."
+            )
+            return
+
+        s = await self._get_n8n_session()  # generic session, no special headers needed
+        async with s.post(
+            IMC_SAVE_URL,
+            data=form,
+            auth=aiohttp.BasicAuth(IMC_API_USER, IMC_API_PASS),
+            timeout=aiohttp.ClientTimeout(total=20),
+        ) as r:
+            body_preview = (await r.text())[:200]
+            if r.status == 200:
+                logger.info(f"✅ Saved to IMC form (direct) — HTTP {r.status} — fields sent: {list(form.keys())}")
+            else:
+                logger.warning(f"⚠️ IMC form save HTTP {r.status}: {body_preview!r}")
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # NEW: wait_for_intake
+    # send_transcript_to_intake() ko fire-and-forget task ke tor par chalaya jata
+    # hai. Agar hum foran shutdown/cancel kar dein to yeh network call beech mein
+    # hi kat jati hai aur n8n "Data Send to IMC" workflow (jo khud ek OpenAI call
+    # + IMC form save karta hai) kabhi complete hi nahi hoti — matlab data IMC ko
+    # kabhi pohnchta hi nahi. Yeh helper us task ko (capped timeout ke sath) actually
+    # complete hone deta hai pehle shutdown se.
+    # ══════════════════════════════════════════════════════════════════════════
+    async def wait_for_intake(self, timeout: float = 8.0):
+        t = self._intake_task
+        if not t or t.done():
+            return
+        try:
+            await asyncio.wait_for(asyncio.shield(t), timeout=timeout)
+            logger.info("✅ Intake POST finished before shutdown.")
+        except asyncio.TimeoutError:
+            logger.warning(
+                f"⏱️ Intake POST still running after {timeout}s — "
+                f"proceeding with shutdown, but IMC save may not have completed."
+            )
+        except Exception as e:
+            logger.warning(f"Intake POST wait failed: {e}")
 
     # ── silence repeat ─────────────────────────────────────────────────────────
     async def _wait_for_user_or_repeat(self, text):
@@ -594,6 +810,62 @@ class DrSaraAgent(FrameProcessor):
     def _recent_transcript_payload(self):
         return self._transcript[-self.RECENT_TRANSCRIPT_TURNS:]
 
+    # ══════════════════════════════════════════════════════════════════════════
+    # DIRECT OPENAI — "Dr Sara Brain" node ka replacement
+    # Memory n8n ke buffer window ki jagah seedha self._transcript se banti hai —
+    # yeh wohi data hai jo process pehle se track kar raha tha.
+    # ══════════════════════════════════════════════════════════════════════════
+    def _session_context_message(self, patient_text: str) -> str:
+        return (
+            f"[SESSION CONTEXT]\n"
+            f"known_patient_name: {self.patient_name or 'NOT PROVIDED'}\n"
+            f"known_appointment_id: {self.appointment_id or 'NOT PROVIDED'}\n\n"
+            f"[PATIENT SAYS]\n{patient_text}"
+        )
+
+    def _build_chat_messages(self, new_text: str) -> list:
+        messages = [{"role": "system", "content": SARA_SYSTEM_PROMPT}]
+        # Dr Memory ka contextWindowLength 25 tha — wahi limit yahan bhi.
+        for turn in self._transcript[-25:]:
+            p = (turn.get("patient_text") or "").strip()
+            d = (turn.get("doctor_reply") or "").strip()
+            if not p or p.startswith("[SYSTEM]") or not d:
+                continue
+            messages.append({"role": "user", "content": self._session_context_message(p)})
+            messages.append({"role": "assistant", "content": d})
+        messages.append({"role": "user", "content": self._session_context_message(new_text)})
+        return messages
+
+    async def call_openai_brain(self, text: str) -> str:
+        try:
+            s = await self._get_openai_session()
+            payload = {
+                "model": OPENAI_CHAT_MODEL,
+                "temperature": 0.4,
+                "messages": self._build_chat_messages(text),
+            }
+            async with s.post(OPENAI_CHAT_URL, json=payload,
+                timeout=aiohttp.ClientTimeout(total=20)) as r:
+                if r.status != 200:
+                    body = await r.text()
+                    logger.warning(f"OpenAI brain HTTP {r.status}: {body[:200]!r}")
+                    return ""
+                data = await r.json()
+                choices = data.get("choices") or []
+                if not choices:
+                    logger.warning(f"OpenAI brain: no choices in response: {data}")
+                    return ""
+                content = choices[0].get("message", {}).get("content", "")
+                return content.strip() if isinstance(content, str) else ""
+        except asyncio.CancelledError:
+            raise
+        except asyncio.TimeoutError:
+            logger.warning("OpenAI brain timeout")
+            return ""
+        except Exception as e:
+            logger.error(f"OpenAI brain call failed: {e}")
+            return ""
+
     async def call_n8n(self, text: str) -> str:
         try:
             s = await self._get_n8n_session()
@@ -636,6 +908,12 @@ class DrSaraAgent(FrameProcessor):
         except Exception as e:
             logger.error(f"n8n call failed: {e}")
             return ""
+
+    # ── dispatcher: seedha OpenAI ya n8n, flag ke hisaab se ──────────────────────
+    async def call_brain(self, text: str) -> str:
+        if USE_DIRECT_OPENAI:
+            return await self.call_openai_brain(text)
+        return await self.call_n8n(text)
 
     # ── greeting (n8n call nahi hota start pe) ────────────────────────────────
     async def send_start_to_n8n(self) -> str:
@@ -699,7 +977,7 @@ class DrSaraAgent(FrameProcessor):
             self._last_reply = EMERGENCY_REPLY
             self._should_end_after_speech = True
             # Emergency mein bhi transcript save karo
-            asyncio.create_task(self.send_transcript_to_intake())
+            self._intake_task = asyncio.create_task(self.send_transcript_to_intake())
             await self.push_frame(TTSSpeakFrame(EMERGENCY_REPLY))
             return
 
@@ -709,7 +987,7 @@ class DrSaraAgent(FrameProcessor):
         if self._inflight_task and not self._inflight_task.done():
             self._inflight_task.cancel()
 
-        self._inflight_task = asyncio.create_task(self.call_n8n(utterance))
+        self._inflight_task = asyncio.create_task(self.call_brain(utterance))
         try:
             reply = await self._inflight_task
         except asyncio.CancelledError:
@@ -728,7 +1006,7 @@ class DrSaraAgent(FrameProcessor):
                     f"Preview: {reply[:80]}"
                 )
                 self._inflight_task = asyncio.create_task(
-                    self.call_n8n(f"[CONTEXT] Greeting already done. Patient said: {utterance}")
+                    self.call_brain(f"[CONTEXT] Greeting already done. Patient said: {utterance}")
                 )
                 try:
                     reply = await self._inflight_task
@@ -759,7 +1037,7 @@ class DrSaraAgent(FrameProcessor):
             reply = reply.replace("[END_CALL]", "").strip()
             self._should_end_after_speech = True
             # Sara ne khud call end ki — transcript save karo
-            asyncio.create_task(self.send_transcript_to_intake())
+            self._intake_task = asyncio.create_task(self.send_transcript_to_intake())
 
         if reply and reply == self._last_reply:
             return
@@ -802,7 +1080,7 @@ class DrSaraAgent(FrameProcessor):
                 return
             if self._should_end_after_speech:
                 self._should_end_after_speech = False
-                await asyncio.sleep(1.0)
+                await self.wait_for_intake()
                 if self._task:
                     result = self._task.cancel()
                     if asyncio.iscoroutine(result): await result
@@ -887,7 +1165,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     agent = DrSaraAgent(
         session_id=session_id,
         patient_name=TESTING_PATIENT_NAME,
-        patient_id=PATIENT_ID,
+        appointment_id=APPOINTMENT_ID,
     )
 
     await asyncio.gather(
@@ -918,7 +1196,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
 
         LAST_GREETING_TIME = current_time
 
-        logger.info(f"Patient connected — name: '{agent.patient_name}', id: {agent.patient_id}")
+        logger.info(f"Patient connected — name: '{agent.patient_name}', appointment id: {agent.appointment_id}")
 
         greeting = await agent.send_start_to_n8n()
         logger.info(f"Opening greeting queued.")
@@ -932,7 +1210,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
         # ── Disconnect button ya browser close — transcript save karo ─────────
         # Agar [END_CALL] se pehle hi ho gaya, tab bhi data save hoga.
         # Agar pehle se save ho chuka hai (_transcript_sent=True), duplicate nahi hoga.
-        asyncio.create_task(agent.send_transcript_to_intake())
+        agent._intake_task = asyncio.create_task(agent.send_transcript_to_intake())
 
         # Cleanup
         for attr in ("_inflight_task", "_debounce_task", "_silence_timeout_task"):
@@ -940,6 +1218,9 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
             if t and not t.done():
                 t.cancel()
 
+        # NEW: session band karne se pehle intake POST ko complete hone do,
+        # warna Data-Send-to-IMC workflow tak request kabhi pohnchti hi nahi.
+        await agent.wait_for_intake()
         await agent.close_sessions()
         result = task.cancel()
         if asyncio.iscoroutine(result):
